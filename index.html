@@ -20,9 +20,9 @@
       <strong>Heads up about multiple correct answers</strong>
       <p>
         The answer key marks correct answers in <strong>bold</strong>. Some questions have
-        more than one bolded answer. This tool keeps the <strong>first</strong> bolded answer as
-        correct and moves the rest into the incorrect columns. See the report below the results
-        for every affected question.
+        more than one bolded answer. Choose <strong>Blooket CSV</strong> to keep them all, or
+        <strong>Gimkit/Kahoot CSV</strong> to keep only the first and move the rest into the
+        incorrect columns. See the report below the results for every affected question.
       </p>
     </section>
 
@@ -40,16 +40,26 @@
     <section id="results" class="results" hidden>
       <div class="results__bar">
         <span id="summary" class="summary"></span>
-        <button id="downloadBtn" type="button" class="btn btn--primary" disabled>
-          Download CSV
-        </button>
+        <div class="download">
+          <label class="format" for="formatSelect">
+            <span class="format__label">Format</span>
+            <select id="formatSelect" class="format__select">
+              <option value="gimkit">Gimkit / Kahoot CSV</option>
+              <option value="blooket">Blooket CSV</option>
+            </select>
+          </label>
+          <button id="downloadBtn" type="button" class="btn btn--primary" disabled>
+            Download CSV
+          </button>
+        </div>
       </div>
 
       <div id="multiReport" class="report" hidden>
         <h2 class="report__title"></h2>
         <p class="report__lead">
-          These questions had more than one bolded (correct) answer. Only the first is used as the
-          correct answer; the others are treated as incorrect for import.
+          These questions had more than one bolded (correct) answer. Blooket exports keep every
+          correct answer; Gimkit/Kahoot exports keep only the first and move the rest into the
+          incorrect columns.
         </p>
         <ol id="multiList" class="report__list"></ol>
       </div>
@@ -65,7 +75,10 @@
     </section>
 
     <footer class="app__footer">
-      <p>CSV columns: Question, Correct Answer, Incorrect Answer 1&ndash;3.</p>
+      <p>
+        Gimkit/Kahoot columns: Question, Correct Answer, Incorrect Answer 1&ndash;3. Blooket
+        columns follow Blooket&rsquo;s own import template.
+      </p>
     </footer>
   </main>
 

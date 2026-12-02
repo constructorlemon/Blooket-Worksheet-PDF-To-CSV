@@ -1,8 +1,25 @@
-import re
+import argparse
 import csv
-import sys
+import os
+import re
 
 import pymupdf
+
+
+# Blooket's own import template. The "Correct Answer(s)" column lists the
+# 1-based answer numbers (e.g. "1,4"), which is how multiple correct answers
+# are preserved.
+BLOOKET_HEADER = [
+    "Question #",
+    "Question Text",
+    "Answer 1",
+    "Answer 2",
+    "Answer 3 \n(Optional)",
+    "Answer 4 \n(Optional)",
+    "Time Limit (sec) \n(Max: 300 Seconds)",
+    "Correct Answer(s) \n(Only Include Answer #)",
+]
+BLOOKET_TIME_LIMIT = 20
 
 
 INVISIBLE_RE = re.compile(
@@ -191,11 +208,74 @@ def write_csv(questions, out_path):
             writer.writerow(build_row(q))
 
 
+def build_blooket_row(q, number):
+    options = list(q["options"])
+
+    # Blooket accepts at most four answers. If a question has more, remove
+    # incorrect options from the end so every correct answer survives.
+    while len(options) > 4:
+        drop_at = next(
+            (i for i in range(len(options) - 1, -1, -1) if not options[i]["correct"]),
+            None,
+        )
+        if drop_at is None:
+            break
+        options.pop(drop_at)
+
+    answers = [o["text"] for o in options]
+    while len(answers) < 4:
+        answers.append("")
+
+    correct = [str(i + 1) for i, o in enumerate(options) if o["correct"]]
+    # Keep the import valid if the key had no detectable correct answer.
+    if not correct and options:
+        correct = ["1"]
+
+    return [number, q["question"]] + answers[:4] + [BLOOKET_TIME_LIMIT, ",".join(correct)]
+
+
+def write_blooket_csv(questions, out_path):
+    with open(out_path, "w", newline="", encoding="utf-8-sig") as f:
+        writer = csv.writer(f)
+        writer.writerow([""] * len(BLOOKET_HEADER))
+        writer.writerow(BLOOKET_HEADER)
+        for number, q in enumerate(questions, 1):
+            writer.writerow(build_blooket_row(q, number))
+
+
 def main():
-    pdf = sys.argv[1] if len(sys.argv) > 1 else r"C:\Users\21Eri\Downloads\AI Builder Blooket _ Blooket.pdf"
-    out = sys.argv[2] if len(sys.argv) > 2 else "AI Builder Blooket.csv"
-    questions = extract(pdf)
-    write_csv(questions, out)
+    parser = argparse.ArgumentParser(description="Convert a Blooket answer-key PDF to CSV.")
+    parser.add_argument(
+        "pdf",
+        nargs="?",
+        default=r"C:\Users\21Eri\Downloads\AI Builder Blooket _ Blooket.pdf",
+        help="path to the Blooket answer-key PDF",
+    )
+    parser.add_argument(
+        "out",
+        nargs="?",
+        default=None,
+        help="output CSV path (defaults to the PDF name)",
+    )
+    parser.add_argument(
+        "--format",
+        choices=["gimkit", "blooket"],
+        default="gimkit",
+        help="CSV format to write (default: gimkit)",
+    )
+    args = parser.parse_args()
+
+    if args.out:
+        out = args.out
+    else:
+        stem = os.path.splitext(os.path.basename(args.pdf))[0]
+        out = stem + ("-blooket.csv" if args.format == "blooket" else ".csv")
+
+    questions = extract(args.pdf)
+    if args.format == "blooket":
+        write_blooket_csv(questions, out)
+    else:
+        write_csv(questions, out)
 
     no_correct = [q["question"] for q in questions if not any(o["correct"] for o in q["options"])]
     bad_count = [(q["question"], len(q["options"])) for q in questions if len(q["options"]) != 4]

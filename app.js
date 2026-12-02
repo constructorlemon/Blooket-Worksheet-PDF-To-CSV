@@ -12,6 +12,22 @@
     "Incorrect Answer 3",
   ];
 
+  // Blooket's own import template. The first row is blank and the "Correct
+  // Answer(s)" column lists the 1-based answer numbers (e.g. "1,4"), which is
+  // how it keeps multiple correct answers.
+  var BLOOKET_HEADER = [
+    "Question #",
+    "Question Text",
+    "Answer 1",
+    "Answer 2",
+    "Answer 3 \n(Optional)",
+    "Answer 4 \n(Optional)",
+    "Time Limit (sec) \n(Max: 300 Seconds)",
+    "Correct Answer(s) \n(Only Include Answer #)",
+  ];
+
+  var BLOOKET_TIME_LIMIT = 20;
+
   // ---------------------------------------------------------------------------
   // pdf.js setup
   // ---------------------------------------------------------------------------
@@ -311,6 +327,51 @@
     return lines.join("\r\n") + "\r\n";
   }
 
+  function blooketRow(q, number) {
+    var options = q.options.slice();
+
+    // Blooket accepts at most four answers. If a question has more, remove
+    // incorrect options from the end so every correct answer survives.
+    while (options.length > 4) {
+      var dropAt = -1;
+      for (var i = options.length - 1; i >= 0; i--) {
+        if (!options[i].correct) {
+          dropAt = i;
+          break;
+        }
+      }
+      if (dropAt === -1) break;
+      options.splice(dropAt, 1);
+    }
+
+    var answers = options.map(function (o) {
+      return o.text;
+    });
+    while (answers.length < 4) answers.push("");
+
+    var correct = [];
+    options.forEach(function (o, idx) {
+      if (o.correct) correct.push(idx + 1);
+    });
+    // Keep the import valid if the key had no detectable correct answer.
+    if (!correct.length && options.length) correct.push(1);
+
+    return [number, q.question].concat(answers.slice(0, 4), [
+      BLOOKET_TIME_LIMIT,
+      correct.join(","),
+    ]);
+  }
+
+  function toBlooketCsv(questions) {
+    var lines = [];
+    lines.push(BLOOKET_HEADER.map(function () { return ""; }).join(","));
+    lines.push(BLOOKET_HEADER.map(csvCell).join(","));
+    questions.forEach(function (q, i) {
+      lines.push(blooketRow(q, i + 1).map(csvCell).join(","));
+    });
+    return lines.join("\r\n") + "\r\n";
+  }
+
   // ---------------------------------------------------------------------------
   // Report data
   // ---------------------------------------------------------------------------
@@ -351,12 +412,13 @@
     var results = $("results");
     var summary = $("summary");
     var downloadBtn = $("downloadBtn");
+    var formatSelect = $("formatSelect");
     var multiReport = $("multiReport");
     var multiList = $("multiList");
     var thinReport = $("thinReport");
     var thinList = $("thinList");
 
-    var state = { csv: "", fileName: "blooket.csv" };
+    var state = { questions: null, baseName: "blooket" };
 
     function setStatus(html, kind) {
       status.hidden = false;
@@ -367,7 +429,7 @@
     function reset() {
       results.hidden = true;
       downloadBtn.disabled = true;
-      state.csv = "";
+      state.questions = null;
     }
 
     function renderMulti(report) {
@@ -394,13 +456,8 @@
           var a = document.createElement("li");
           a.textContent = ans;
           var tag = document.createElement("span");
-          if (idx === 0) {
-            tag.className = "tag";
-            tag.textContent = "kept as correct";
-          } else {
-            tag.className = "tag tag--drop";
-            tag.textContent = "moved to incorrect";
-          }
+          tag.className = "tag";
+          tag.textContent = idx === 0 ? "first correct" : "also correct";
           a.appendChild(tag);
           ul.appendChild(a);
         });
@@ -458,8 +515,8 @@
             }
 
             var report = analyze(questions);
-            state.csv = toCsv(questions);
-            state.fileName = file.name.replace(/\.pdf$/i, "") + ".csv";
+            state.questions = questions;
+            state.baseName = file.name.replace(/\.pdf$/i, "");
 
             var answerNote =
               report.totalCorrect === 0
@@ -517,12 +574,14 @@
     });
 
     downloadBtn.addEventListener("click", function () {
-      if (!state.csv) return;
-      var blob = new Blob(["\ufeff" + state.csv], { type: "text/csv;charset=utf-8" });
+      if (!state.questions) return;
+      var isBlooket = formatSelect.value === "blooket";
+      var csv = isBlooket ? toBlooketCsv(state.questions) : toCsv(state.questions);
+      var blob = new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" });
       var url = URL.createObjectURL(blob);
       var a = document.createElement("a");
       a.href = url;
-      a.download = state.fileName;
+      a.download = state.baseName + (isBlooket ? "-blooket" : "") + ".csv";
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -547,6 +606,11 @@
   }
 
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { extractQuestions: extractQuestions, toCsv: toCsv, analyze: analyze };
+    module.exports = {
+      extractQuestions: extractQuestions,
+      toCsv: toCsv,
+      toBlooketCsv: toBlooketCsv,
+      analyze: analyze,
+    };
   }
 })();
