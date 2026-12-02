@@ -14,3 +14,7 @@ Here's the 2 prompts I used:
 Prompt 1: Here's my problem: I need to download my Blooket Quiz into a CSV file so I can convert it into a Kahoot/Gimkit. I've attached the pdf file and a sample csv file below. Write a script and run it using the pdf to give me a csv file with all 100 of the questions.
 
 Prompt 2: Hmm, I think this would be a cool thing to put online. Make an html/js/css version with minimal UI which allows you to upload a pdf and download the resulting csv file. Include warnings about how multiple correct answers will only keep the first and a output report that lists all the questions with multiple correct answers.
+
+
+2 months later Blooket must have updated their pdf stylings, so I updated the tool with another prompt:
+Prompt 3: I built this tool here a while back, but now it's no longer working with the new Blooket pdfs. I've attached an old and new version (Python Module 2 is the new version) of the pdfs - please update the tool so it works.
