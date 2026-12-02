@@ -3,6 +3,8 @@ Simple web tool created using OpenCode (vibe coding) to make it easy to convert 
 2. Put the pdf into the tool
 3. Get CSV!
 
+Works with both older and newer Blooket answer-key PDF exports. Correct answers are detected from the PDF's font weights, so newer PDFs that no longer include "Bold" in the embedded font name still work.
+
 Here's the link to the website: https://constructorlemon.github.io/Blooket-Worksheet-PDF-To-CSV/ 
 
 I built this in 2 prompts and in about an hour since I wanted to convert my Blooket into a Gimkit for my students but couldn't find an online solution. I don't support the way AI companies are run, but I think vibe coding is a pretty neat technology for small use cases like this. 

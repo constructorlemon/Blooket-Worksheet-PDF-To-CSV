@@ -47,12 +47,121 @@
   // Parsing
   // ---------------------------------------------------------------------------
 
+  function readPdfAsLatin1(bytes) {
+    var chunks = [];
+    var chunkSize = 8192;
+    for (var i = 0; i < bytes.length; i += chunkSize) {
+      chunks.push(String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize)));
+    }
+    return chunks.join("");
+  }
+
+  function decodePdfName(name) {
+    return name.replace(/#([0-9a-fA-F]{2})/g, function (_, hex) {
+      return String.fromCharCode(parseInt(hex, 16));
+    });
+  }
+
+  function weightFromFontName(name) {
+    if (/black|heavy|extra-?bold|ultra-?bold/i.test(name)) return 900;
+    if (/semi-?bold|demi-?bold/i.test(name)) return 600;
+    if (/bold/i.test(name)) return 700;
+    return null;
+  }
+
+  // Blooket's print-to-PDF output includes a /FontWeight entry in every font
+  // descriptor. Newer PDFs no longer include "Bold"/"SemiBold" in the embedded
+  // font name, so read the weight straight out of the PDF instead of guessing
+  // from the name.
+  function extractFontWeights(pdfData) {
+    var raw = readPdfAsLatin1(pdfData);
+    var weights = {};
+    var re = /\/Type\s*\/FontDescriptor([\s\S]*?)>>/g;
+    var match;
+    while ((match = re.exec(raw))) {
+      var body = match[1];
+      var nameMatch = /\/FontName\s*\/([^\s/<>\[\]()]+)/.exec(body);
+      if (!nameMatch) continue;
+      var name = decodePdfName(nameMatch[1]);
+      var weightMatch = /\/FontWeight\s+([\d.]+)/.exec(body);
+      var weight = weightMatch ? parseFloat(weightMatch[1]) : weightFromFontName(name);
+      if (weight != null && !isNaN(weight)) weights[name] = weight;
+    }
+    return weights;
+  }
+
+  function cleanText(text) {
+    return String(text)
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
+      .replace(/[\u115F\u1160\u200B-\u200D\u2060\u3164\uFEFF]/g, "")
+      .replace(/\u00A0/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function classifyOptions(questions, fontWeights) {
+    var counts = {};
+    var weightByFont = {};
+
+    questions.forEach(function (q) {
+      q.options.forEach(function (opt) {
+        var font = opt.font || "";
+        counts[font] = (counts[font] || 0) + 1;
+        if (fontWeights[font] != null) weightByFont[font] = fontWeights[font];
+      });
+    });
+
+    var optionFonts = Object.keys(counts);
+    var correctFonts = {};
+    var knownFonts = [];
+    var maxWeight = null;
+    var minWeight = null;
+
+    optionFonts.forEach(function (font) {
+      var weight = weightByFont[font];
+      if (weight == null) return;
+      knownFonts.push(font);
+      if (maxWeight == null || weight > maxWeight) maxWeight = weight;
+      if (minWeight == null || weight < minWeight) minWeight = weight;
+    });
+
+    // The bold/correct answers use the heaviest font among the option fonts.
+    if (maxWeight != null && minWeight != null && maxWeight > minWeight) {
+      knownFonts.forEach(function (font) {
+        if (weightByFont[font] === maxWeight) correctFonts[font] = true;
+      });
+    }
+
+    // Fall back to name-based detection for older PDFs ("...-Bold").
+    if (!Object.keys(correctFonts).length) {
+      optionFonts.forEach(function (font) {
+        var weight = weightFromFontName(font);
+        if (weight != null && weight >= 600) correctFonts[font] = true;
+      });
+    }
+
+    // Last resort: the correct-answer font is the less common option font.
+    if (!Object.keys(correctFonts).length && optionFonts.length > 1) {
+      var sortedFonts = optionFonts.slice().sort(function (a, b) {
+        return counts[b] - counts[a];
+      });
+      correctFonts[sortedFonts[1]] = true;
+    }
+
+    questions.forEach(function (q) {
+      q.options.forEach(function (opt) {
+        opt.correct = !!correctFonts[opt.font || ""];
+      });
+    });
+  }
+
   function extractQuestions(pdfData) {
     var pdfjsLib = window.pdfjsLib;
     var qre = /^(\d{1,3})\.\s*(.*)$/;
     var ore = /^([a-e])\)\s*(.*)$/;
     var questions = [];
     var cur = null;
+    var fontWeights = extractFontWeights(pdfData);
 
     return pdfjsLib
       .getDocument({ data: pdfData, useSystemFonts: false, isEvalSupported: false })
@@ -80,7 +189,8 @@
                   var mid = width * 0.4;
 
                   var items = tc.items.filter(function (it) {
-                    return it.str && it.str.length && !/arial/i.test(nameMap[it.fontName] || "");
+                    var fontName = nameMap[it.fontName] || "";
+                    return it.str && it.str.length && !/arial|titanone/i.test(fontName);
                   });
                   items.sort(function (a, b) {
                     return b.transform[5] - a.transform[5];
@@ -117,9 +227,8 @@
                         .map(function (it) {
                           return it.str;
                         })
-                        .join("")
-                        .replace(/\s+/g, " ")
-                        .trim();
+                        .join("");
+                      text = cleanText(text);
                       if (!text) return;
                       if (/Question Set|Answer Key/.test(text)) return;
 
@@ -127,8 +236,7 @@
                         return it.str.trim();
                       }) || cluster[0];
                       var fontName = nameMap[firstRun.fontName] || "";
-                      var isCorrect = /-Bold$/.test(fontName);
-                      var isQuestionFont = /SemiBold/.test(fontName);
+                      var fontSize = firstRun.height || 0;
                       var col = cluster === left ? "L" : "R";
 
                       var m = qre.exec(text);
@@ -139,16 +247,17 @@
                       }
                       m = ore.exec(text);
                       if (m && cur) {
-                        var opt = { text: m[2].trim(), correct: isCorrect };
+                        var opt = { text: m[2].trim(), correct: false, font: fontName };
                         cur.options.push(opt);
                         cur.last[col] = opt;
                         return;
                       }
                       if (!cur) return;
-                      if (isQuestionFont) {
-                        cur.question = (cur.question + " " + text).trim();
+                      if (fontSize > 14.5) return;
+                      if (fontSize > 12.5) {
+                        cur.question = cleanText(cur.question + " " + text);
                       } else if (cur.last[col]) {
-                        cur.last[col].text = (cur.last[col].text + " " + text).trim();
+                        cur.last[col].text = cleanText(cur.last[col].text + " " + text);
                       }
                     });
                   });
@@ -161,6 +270,7 @@
         for (var p = 1; p <= doc.numPages; p++) _loop(p);
 
         return chain.then(function () {
+          classifyOptions(questions, fontWeights);
           return doc.destroy();
         }).then(function () {
           return questions;
