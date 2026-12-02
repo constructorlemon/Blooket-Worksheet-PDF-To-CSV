@@ -17,4 +17,5 @@ Prompt 2: Hmm, I think this would be a cool thing to put online. Make an html/js
 
 
 2 months later Blooket must have updated their pdf stylings, so I updated the tool with another prompt:
+
 Prompt 3: I built this tool here a while back, but now it's no longer working with the new Blooket pdfs. I've attached an old and new version (Python Module 2 is the new version) of the pdfs - please update the tool so it works.
